@@ -51,6 +51,25 @@ def ellipsize(font: "tkfont.Font", text: str, max_px: float) -> str:
     return text + "…" if text else ""
 
 
+def center_on(dlg: tk.Toplevel, parent: tk.Misc) -> None:
+    """ダイアログを親ウィンドウの中央に置く(親が見えないときは画面中央)。"""
+    dlg.update_idletasks()
+    w, h = dlg.winfo_reqwidth(), dlg.winfo_reqheight()
+    try:
+        visible = parent.winfo_viewable()
+    except tk.TclError:
+        visible = False
+    if visible:
+        x = parent.winfo_rootx() + (parent.winfo_width() - w) // 2
+        y = parent.winfo_rooty() + (parent.winfo_height() - h) // 2
+    else:
+        x = (dlg.winfo_screenwidth() - w) // 2
+        y = (dlg.winfo_screenheight() - h) // 2
+    x = max(0, min(x, dlg.winfo_screenwidth() - w))
+    y = max(0, min(y, dlg.winfo_screenheight() - h))
+    dlg.geometry(f"+{x}+{y}")
+
+
 class _FileField(ttk.Frame):
     """素材フォルダ内から選ぶコンボボックス + 参照ボタン。"""
 
@@ -153,6 +172,7 @@ class EntryDialog(tk.Toplevel):
         ttk.Button(bf, text="キャンセル", command=self.destroy).pack(side="left")
         self.bind("<Return>", lambda e: self._ok())
         self.bind("<Escape>", lambda e: self.destroy())
+        center_on(self, master)
         self.grab_set()
         self.wait_visibility()
         self.focus_set()
@@ -195,6 +215,7 @@ class DefaultDialog(tk.Toplevel):
         bf.grid(row=2, column=0, columnspan=2, pady=(12, 0), sticky="e")
         ttk.Button(bf, text="OK", command=self._ok).pack(side="left", padx=4)
         ttk.Button(bf, text="キャンセル", command=self.destroy).pack(side="left")
+        center_on(self, master)
         self.grab_set()
         self.wait_visibility()
 
