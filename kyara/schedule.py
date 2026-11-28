@@ -15,6 +15,8 @@ DAY = 1440
 WEEK = DAY * 7
 MIN_SLIDE_SECONDS = 1
 MAX_SLIDE_SECONDS = 3600
+DEFAULT_RESUME_MINUTES = 10
+MAX_RESUME_MINUTES = 1440
 DEFAULT_SLIDE_SECONDS = 60
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".wmv", ".avi", ".mkv", ".m4v"}
 
@@ -110,8 +112,11 @@ def _overlaps(a: list[tuple[int, int]], b: list[tuple[int, int]]) -> bool:
 class Schedule:
     def __init__(self, default: Default | None = None,
                  entries: list[Entry] | None = None,
-                 folder: str = "") -> None:
+                 folder: str = "",
+                 resume_minutes: int = DEFAULT_RESUME_MINUTES) -> None:
         self.default = default
+        # クリックで止めてから自動再開するまでの分数(0 = 次の切替まで再開しない)
+        self.resume_minutes = max(0, min(MAX_RESUME_MINUTES, int(resume_minutes)))
         self.folder = folder  # GUI のファイル選択に使う素材フォルダ
         self.entries: list[Entry] = []
         for e in entries or []:
@@ -192,6 +197,7 @@ class Schedule:
     def to_dict(self) -> dict:
         return {
             "folder": self.folder,
+            "resume_minutes": self.resume_minutes,
             "default": ({"file": self.default.file,
                          "slide_seconds": self.default.slide_seconds}
                         if self.default else None),
@@ -210,7 +216,8 @@ class Schedule:
                          x.get("slide_seconds", DEFAULT_SLIDE_SECONDS),
                          x.get("id") or uuid.uuid4().hex)
                    for x in data.get("entries", [])]
-        return cls(default, entries, data.get("folder", ""))
+        return cls(default, entries, data.get("folder", ""),
+                   data.get("resume_minutes", DEFAULT_RESUME_MINUTES))
 
     def save(self, path: str | Path) -> None:
         p = Path(path)

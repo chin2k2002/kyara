@@ -238,7 +238,8 @@ class App:
         self._drag_range: tuple[int, int] | None = None
         self.has_tray = False
         root.title("kyara - スライドショー スケジューラー")
-        root.geometry("980x700")
+        root.geometry("1000x700")
+        root.minsize(940, 400)  # ツールバーが切れない最小幅
         root.protocol("WM_DELETE_WINDOW", self.hide)
         self.f_small = tkfont.Font(family="", size=8)
         self.f_block = tkfont.Font(family="", size=9)
@@ -250,14 +251,22 @@ class App:
     def _build(self) -> None:
         bar = ttk.Frame(self.root, padding=(6, 6))
         bar.pack(fill="x")
+        ttk.Button(bar, text="終了", command=self.quit_clicked).pack(side="right")
         ttk.Button(bar, text="既定ファイル...", command=self.edit_default).pack(side="left")
         ttk.Button(bar, text="素材フォルダ...", command=self.pick_folder).pack(side="left", padx=4)
         ttk.Button(bar, text="停止から再開", command=self.ctl.resume).pack(side="left")
         ttk.Button(bar, text="ログを開く", command=self.open_log).pack(side="left", padx=4)
+        ttk.Label(bar, text="  クリック停止後").pack(side="left")
+        self.resume_var = tk.StringVar(value=str(self.schedule.resume_minutes))
+        sp = ttk.Spinbox(bar, from_=0, to=1440, width=5, textvariable=self.resume_var,
+                         command=self.change_resume)
+        sp.pack(side="left", padx=2)
+        sp.bind("<Return>", lambda e: self.change_resume())
+        sp.bind("<FocusOut>", lambda e: self.change_resume())
+        ttk.Label(bar, text="分で再開(0=次の予定まで)").pack(side="left")
         self.auto = tk.BooleanVar(value=autostart.is_enabled())
-        ttk.Checkbutton(bar, text="Windows 起動時に自動起動", variable=self.auto,
+        ttk.Checkbutton(bar, text="PC起動時に自動起動", variable=self.auto,
                         command=self.toggle_autostart).pack(side="left", padx=12)
-        ttk.Button(bar, text="終了", command=self.quit_clicked).pack(side="right")
         self.info = ttk.Label(self.root, foreground="#555", padding=(8, 0))
         self.info.pack(fill="x")
 
@@ -482,6 +491,20 @@ class App:
         if p:
             new = self.schedule.copy()
             new.folder = os.path.normpath(p)
+            self._commit(new)
+
+    def change_resume(self) -> None:
+        try:
+            m = int(self.resume_var.get())
+            if not 0 <= m <= 1440:
+                raise ValueError
+        except ValueError:
+            self.resume_var.set(str(self.schedule.resume_minutes))
+            messagebox.showerror("入力エラー", "再開までの時間は 0〜1440 分で入力してください")
+            return
+        if m != self.schedule.resume_minutes:
+            new = self.schedule.copy()
+            new.resume_minutes = m
             self._commit(new)
 
     def open_log(self) -> None:

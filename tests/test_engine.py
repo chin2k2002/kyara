@@ -144,3 +144,42 @@ def test_status_shows_error_when_entry_file_fails():
     c.t = MON + timedelta(hours=10, minutes=1)
     ctl.tick(1)  # 枠が終わり既定に戻る → エラー表示は消える
     assert "⚠" not in ctl.status()
+
+
+def test_user_stop_auto_resumes_after_configured_minutes():
+    s = Schedule(Default("def.pptx", 30))  # 枠なし: 次の切替は 1 週間後
+    s.resume_minutes = 10
+    p = FakePlayer()
+    c = Clock(MON + timedelta(hours=8))
+    ctl = Controller(s, p, c)
+    ctl.tick(0)
+    p.state = USER_STOPPED
+    ctl.tick(1)
+    p.state = RUNNING
+    c.t = MON + timedelta(hours=8, minutes=9); ctl.tick(2)
+    assert p.played == ["def.pptx"]  # まだ再開しない
+    c.t = MON + timedelta(hours=8, minutes=10); ctl.tick(3)
+    assert p.played == ["def.pptx", "def.pptx"]  # 10 分後に再開
+
+
+def test_resume_zero_waits_until_next_switch():
+    s = Schedule(Default("def.pptx", 30), [Entry((0,), 9 * 60, 10 * 60, "a.pptx")])
+    s.resume_minutes = 0
+    p = FakePlayer()
+    c = Clock(MON + timedelta(hours=1))
+    ctl = Controller(s, p, c)
+    ctl.tick(0)
+    p.state = USER_STOPPED
+    ctl.tick(1)
+    p.state = RUNNING
+    c.t = MON + timedelta(hours=5); ctl.tick(2)
+    assert p.played == ["def.pptx"]
+    c.t = MON + timedelta(hours=9); ctl.tick(3)
+    assert p.played[-1] == "a.pptx"
+
+
+def test_resume_minutes_saved(tmp_path):
+    s = Schedule(None, [], resume_minutes=25)
+    s.save(tmp_path / "c.json")
+    assert Schedule.load(tmp_path / "c.json").resume_minutes == 25
+    assert Schedule.from_dict({}).resume_minutes == 10

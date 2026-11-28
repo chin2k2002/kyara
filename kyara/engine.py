@@ -8,7 +8,7 @@ import logging
 import os
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable, Protocol
 
 from .schedule import Playback, Schedule
@@ -137,10 +137,14 @@ class Controller:
         if self._wanted == self._key(pb) and cur is not None:
             state = self.player.poll()
             if state == USER_STOPPED:
+                minutes = self.schedule.resume_minutes
+                until = pb.until
+                if minutes > 0:  # 次の切替より早く自動再開する
+                    until = min(until, now + timedelta(minutes=minutes))
                 log.info("利用者が終了しました。%s まで再開しません",
-                         pb.until.strftime("%m/%d %H:%M"))
+                         until.strftime("%m/%d %H:%M"))
                 self._current = None
-                self._suppressed_until = pb.until
+                self._suppressed_until = until
                 return
             if state == ERROR:
                 log.error("PowerPoint が異常終了しました。再起動します")
