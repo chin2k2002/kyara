@@ -486,7 +486,7 @@ class App:
         self._unhover()
         self.cv.yview_scroll(-int(e.delta / 120), "units")
 
-    # --- ホバー(マウスを当てると予約時間を表示) ---
+    # --- ホバー(予約の枠にマウスを当てると予約内容を表示) ---
     def _entry_tip(self, e: Entry) -> str:
         days = "・".join(DAY_NAMES[d] for d in e.days)
         span = f"{fmt_hm(e.start)} – {fmt_hm(e.end)}"
@@ -497,15 +497,6 @@ class App:
                 f"表示: 1スライド {fmt_seconds(e.slide_seconds)}\n"
                 f"{e.file}")
 
-    def _free_tip(self, d: int, minute: float) -> str:
-        busy = self._busy(d)
-        a, b = next(((a, b) for a, b in free_segments(busy) if a <= minute < b), (0, DAY))
-        dflt = self.schedule.default
-        end = "24:00" if b >= DAY else fmt_hm(b)
-        return (f"【空き】{DAY_NAMES[d]}曜 {fmt_hm(a)} – {end}\n"
-                f"この間は既定ファイルを再生: "
-                f"{os.path.basename(dflt.file) if dflt else '未設定'}")
-
     def _hover(self, ev) -> None:
         if self._drag is not None:  # ドラッグ中は出さない
             return
@@ -513,7 +504,9 @@ class App:
         if h is None:
             return self._unhover()
         d, m, e = h
-        key = (e.id, d) if e else ("free", d, int(m // 15))
+        if e is None:  # 予約のない所では何も出さない(出ていたら消す)
+            return self._unhover()
+        key = (e.id, d)
         if key != self._hover_key:
             self._restore_hover_outline()
             self._hover_key = key
@@ -531,8 +524,7 @@ class App:
                              int(ox + x1 - self.cv.canvasx(0)),
                              int(oy + y1 - self.cv.canvasy(0)))
                     break
-        self.tip.show(self._entry_tip(e) if e else self._free_tip(d, m),
-                      ev.x_root, ev.y_root, avoid)
+        self.tip.show(self._entry_tip(e), ev.x_root, ev.y_root, avoid)
         self._watch_pointer()
 
     def _watch_pointer(self) -> None:
@@ -557,7 +549,7 @@ class App:
 
     def _restore_hover_outline(self) -> None:
         k = self._hover_key
-        if k and k[0] != "free" and (k[0], k[1]) in self._rect_ids:
+        if k and (k[0], k[1]) in self._rect_ids:
             self.cv.itemconfigure(self._rect_ids[(k[0], k[1])][0], width=2)
 
     def _unhover(self) -> None:
