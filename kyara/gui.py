@@ -43,12 +43,17 @@ def accent_for(path: str) -> str:
 
 
 class Tooltip:
-    """マウスの近くに出す説明ウィンドウ。"""
+    """説明ウィンドウ。avoid(画面座標の矩形)を渡すと、その横に出して隠さない。"""
 
     def __init__(self, root: tk.Misc) -> None:
         self.root, self.win, self.label, self.text = root, None, None, ""
 
-    def show(self, text: str, x: int, y: int) -> None:
+    @property
+    def visible(self) -> bool:
+        return self.win is not None and self.win.state() != "withdrawn"
+
+    def show(self, text: str, x: int, y: int,
+             avoid: tuple[int, int, int, int] | None = None) -> None:
         if self.win is None:
             self.win = tk.Toplevel(self.root)
             self.win.withdraw()
@@ -59,18 +64,27 @@ class Tooltip:
                 pass
             self.label = tk.Label(self.win, justify="left", background="#fffbe0",
                                   foreground="#222", relief="solid", borderwidth=1,
-                                  padx=8, pady=5, font=("", 10))
+                                  padx=12, pady=8, font=("", 11), wraplength=560)
             self.label.pack()
         if text != self.text:
             self.label.configure(text=text)
             self.text = text
         self.win.update_idletasks()
         w, h = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
-        x = min(x + 16, self.win.winfo_screenwidth() - w - 4)
-        y = y + 18
-        if y + h > self.win.winfo_screenheight() - 4:
-            y = y - h - 36  # 下にはみ出すなら上側に出す
-        self.win.geometry(f"+{max(0, x)}+{max(0, y)}")
+        sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
+        if avoid is not None:  # 対象の枠の右(入らなければ左)に、上端をそろえて出す
+            left, top, right, bottom = avoid
+            tx = right + 10
+            if tx + w > sw - 4:
+                tx = left - w - 10
+            ty = top
+        else:
+            tx, ty = x + 20, y + 24
+            if ty + h > sh - 4:
+                ty = y - h - 24
+        tx = max(0, min(tx, sw - w - 4))
+        ty = max(0, min(ty, sh - h - 4))
+        self.win.geometry(f"+{tx}+{ty}")
         self.win.deiconify()
 
     def hide(self) -> None:
@@ -286,6 +300,7 @@ class App:
         self._rects: list[tuple[float, float, float, float, Entry]] = []
         self._rect_ids: dict[tuple[str, int], tuple[int, str]] = {}
         self._hover_key: tuple | None = None
+        self._watching = False
         self._drag: tuple[int, int] | None = None
         self._drag_range: tuple[int, int] | None = None
         self.has_tray = False
@@ -352,8 +367,9 @@ class App:
         self.cv.bind("<Button-3>", self._right)
         self.cv.bind("<Motion>", self._hover)
         self.cv.bind("<Leave>", lambda e: self._unhover())
-        self.cv.bind("<MouseWheel>",
-                     lambda e: self.cv.yview_scroll(-int(e.delta / 120), "units"))
+        self.root.bind("<FocusOut>", lambda e: self._unhover())
+        self.root.bind("<Unmap>", lambda e: self._unhover())
+        self.cv.bind("<MouseWheel>", self._wheel)
         self.menu = tk.Menu(self.root, tearoff=0)
 
     def _scroll_initial(self) -> None:
@@ -466,6 +482,10 @@ class App:
     def _busy(self, d: int) -> list[tuple[int, int]]:
         return [(s, e) for s, e, _ in day_segments(self.schedule, d)]
 
+    def _wheel(self, e) -> None:
+        self._unhover()
+        self.cv.yview_scroll(-int(e.delta / 120), "units")
+
     # --- ホバー(マウスを当てると予約時間を表示) ---
     def _entry_tip(self, e: Entry) -> str:
         days = "・".join(DAY_NAMES[d] for d in e.days)
@@ -500,8 +520,40 @@ class App:
             if e and (e.id, d) in self._rect_ids:  # ブロックを強調
                 rid, _ = self._rect_ids[(e.id, d)]
                 self.cv.itemconfigure(rid, width=4)
+        avoid = None
+        if e:  # 当てている枠の画面上の矩形(説明で隠さないため)
+            for x0, y0, x1, y1, ee in self._rects:
+                if ee.id == e.id and x0 <= self.cv.canvasx(ev.x) < x1 \
+                        and y0 <= self.cv.canvasy(ev.y) < y1:
+                    ox, oy = self.cv.winfo_rootx(), self.cv.winfo_rooty()
+                    top = int(oy + y0 - self.cv.canvasy(0))
+                    avoid = (int(ox + x0 - self.cv.canvasx(0)), top,
+                             int(ox + x1 - self.cv.canvasx(0)),
+                             int(oy + y1 - self.cv.canvasy(0)))
+                    break
         self.tip.show(self._entry_tip(e) if e else self._free_tip(d, m),
-                      ev.x_root, ev.y_root)
+                      ev.x_root, ev.y_root, avoid)
+        self._watch_pointer()
+
+    def _watch_pointer(self) -> None:
+        """説明の表示中、マウスが枠の外に出たら消す(<Leave> が届かない環境対策)。"""
+        if self._watching:
+            return
+        self._watching = True
+        self.root.after(120, self._watch_tick)
+
+    def _watch_tick(self) -> None:
+        self._watching = False
+        if not self.tip.visible:
+            return
+        px, py = self.root.winfo_pointerxy()
+        x, y = px - self.cv.winfo_rootx(), py - self.cv.winfo_rooty()
+        inside = (0 <= x < self.cv.winfo_width() and 0 <= y < self.cv.winfo_height()
+                  and self.root.state() == "normal")
+        if not inside:
+            self._unhover()
+            return
+        self._watch_pointer()
 
     def _restore_hover_outline(self) -> None:
         k = self._hover_key
