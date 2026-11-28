@@ -23,10 +23,60 @@ HEAD_H = 26
 MEDIA_EXT = {".pptx", ".ppt", ".pptm", ".ppsx", ".pps", ".pdf"} | VIDEO_EXTENSIONS
 
 
-def color_for(path: str) -> str:
-    h = (zlib.crc32(os.path.basename(path).lower().encode()) % 360) / 360
-    r, g, b = colorsys.hsv_to_rgb(h, 0.35, 0.95)
+def _hex(h: float, sat: float, val: float) -> str:
+    r, g, b = colorsys.hsv_to_rgb(h, sat, val)
     return "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
+
+
+def _hue(path: str) -> float:
+    return (zlib.crc32(os.path.basename(path).lower().encode()) % 360) / 360
+
+
+def color_for(path: str) -> str:
+    """予約枠の塗り色(ファイルごと)。"""
+    return _hex(_hue(path), 0.55, 0.95)
+
+
+def accent_for(path: str) -> str:
+    """予約枠の枠線・左帯の色(塗り色の濃い版)。"""
+    return _hex(_hue(path), 0.85, 0.55)
+
+
+class Tooltip:
+    """マウスの近くに出す説明ウィンドウ。"""
+
+    def __init__(self, root: tk.Misc) -> None:
+        self.root, self.win, self.label, self.text = root, None, None, ""
+
+    def show(self, text: str, x: int, y: int) -> None:
+        if self.win is None:
+            self.win = tk.Toplevel(self.root)
+            self.win.withdraw()
+            self.win.overrideredirect(True)
+            try:
+                self.win.attributes("-topmost", True)
+            except tk.TclError:
+                pass
+            self.label = tk.Label(self.win, justify="left", background="#fffbe0",
+                                  foreground="#222", relief="solid", borderwidth=1,
+                                  padx=8, pady=5, font=("", 10))
+            self.label.pack()
+        if text != self.text:
+            self.label.configure(text=text)
+            self.text = text
+        self.win.update_idletasks()
+        w, h = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
+        x = min(x + 16, self.win.winfo_screenwidth() - w - 4)
+        y = y + 18
+        if y + h > self.win.winfo_screenheight() - 4:
+            y = y - h - 36  # 下にはみ出すなら上側に出す
+        self.win.geometry(f"+{max(0, x)}+{max(0, y)}")
+        self.win.deiconify()
+
+    def hide(self) -> None:
+        self.text = ""
+        if self.win is not None:
+            self.win.withdraw()
 
 
 def list_media(folder: str) -> dict[str, str]:
@@ -234,6 +284,8 @@ class App:
         self.root, self.schedule, self.cfg_path = root, schedule, cfg_path
         self.ctl, self.on_quit = controller, on_quit
         self._rects: list[tuple[float, float, float, float, Entry]] = []
+        self._rect_ids: dict[tuple[str, int], tuple[int, str]] = {}
+        self._hover_key: tuple | None = None
         self._drag: tuple[int, int] | None = None
         self._drag_range: tuple[int, int] | None = None
         self.has_tray = False
@@ -243,6 +295,8 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self.hide)
         self.f_small = tkfont.Font(family="", size=8)
         self.f_block = tkfont.Font(family="", size=9)
+        self.f_bold = tkfont.Font(family="", size=9, weight="bold")
+        self.tip = Tooltip(root)
         self._build()
         self.root.after(100, self._scroll_initial)
         self._periodic()
@@ -263,7 +317,14 @@ class App:
         sp.pack(side="left", padx=2)
         sp.bind("<Return>", lambda e: self.change_resume())
         sp.bind("<FocusOut>", lambda e: self.change_resume())
-        ttk.Label(bar, text="分で再開(0=次の予定まで)").pack(side="left")
+        lbl = ttk.Label(bar, text="分後に再開")
+        lbl.pack(side="left")
+        for w in (sp, lbl):  # 説明は、マウスを当てたときに出す
+            w.bind("<Enter>", lambda e: self.tip.show(
+                "クリックで止めたあと、この分数が経つと自動で再開します。\n"
+                "0 にすると、次の予定の切り替えまで再開しません。",
+                e.x_root, e.y_root))
+            w.bind("<Leave>", lambda e: self.tip.hide())
         self.auto = tk.BooleanVar(value=autostart.is_enabled())
         ttk.Checkbutton(bar, text="PC起動時に自動起動", variable=self.auto,
                         command=self.toggle_autostart).pack(side="left", padx=12)
@@ -289,6 +350,8 @@ class App:
         self.cv.bind("<ButtonRelease-1>", self._release)
         self.cv.bind("<Double-Button-1>", self._double)
         self.cv.bind("<Button-3>", self._right)
+        self.cv.bind("<Motion>", self._hover)
+        self.cv.bind("<Leave>", lambda e: self._unhover())
         self.cv.bind("<MouseWheel>",
                      lambda e: self.cv.yview_scroll(-int(e.delta / 120), "units"))
         self.menu = tk.Menu(self.root, tearoff=0)
@@ -305,6 +368,7 @@ class App:
         cv.delete("all")
         self.head.delete("all")
         self._rects = []
+        self._rect_ids = {}
         total_h = 24 * HOUR_H
         dflt = (os.path.basename(self.schedule.default.file)
                 if self.schedule.default else "未設定")
@@ -317,7 +381,7 @@ class App:
             self.head.create_text(x0 + colw / 2, HEAD_H / 2, text=DAY_NAMES[d],
                                   font=("", 10, "bold"))
             segs = day_segments(self.schedule, d)
-            cv.create_rectangle(x0, 0, x0 + colw, total_h, fill="#f6f6f6", outline="", tags="bg")
+            cv.create_rectangle(x0, 0, x0 + colw, total_h, fill="#fafafa", outline="", tags="bg")
             for a, b in free_segments([(s, e) for s, e, _ in segs]):
                 if b - a >= 30:
                     cv.create_text(
@@ -326,22 +390,27 @@ class App:
                         text=ellipsize(self.f_small, f"既定: {dflt}", colw - 8))
             for a, b, e in segs:
                 y0, y1 = a / 60 * HOUR_H, b / 60 * HOUR_H
-                cv.create_rectangle(x0 + 2, y0 + 1, x0 + colw - 2, y1 - 1,
-                                    fill=color_for(e.file), outline="#789")
-                lines = [os.path.basename(e.file),
-                         f"{fmt_hm(e.start)}–{fmt_hm(e.end)}",
-                         f"{fmt_seconds(e.slide_seconds)}/枚"]
-                line_h = 15
-                n = min(3, int((y1 - y0 - 4) // line_h))  # 低すぎるブロックは文字なし
-                if n == 1:  # 低いブロックは 1 行にまとめる
-                    lines = [f"{lines[0]}  {lines[1]}"]
+                acc = accent_for(e.file)
+                rid = cv.create_rectangle(x0 + 2, y0 + 1, x0 + colw - 2, y1 - 1,
+                                          fill=color_for(e.file), outline=acc, width=2)
+                cv.create_rectangle(x0 + 2, y0 + 1, x0 + 8, y1 - 1, fill=acc,
+                                    outline=acc)  # 左の色帯
+                tx = x0 + 14
+                lines = [(f"{fmt_hm(e.start)}–{fmt_hm(e.end)}", True),
+                         (os.path.basename(e.file), False),
+                         (f"{fmt_seconds(e.slide_seconds)}/枚", False)]
+                n = min(3, int((y1 - y0 - 4) // 15))  # 低すぎるブロックは文字なし
+                if n == 1:
+                    lines = [(f"{lines[0][0]}  {lines[1][0]}", True)]
                 elif n == 2:
-                    lines = [lines[0], f"{lines[1]}  {lines[2]}"]
-                for i, t in enumerate(lines[:max(n, 0)]):
-                    cv.create_text(x0 + 6, y0 + 3 + i * line_h, anchor="nw",
-                                   font=self.f_block,
-                                   text=ellipsize(self.f_block, t, colw - 12))
+                    lines = [lines[0], (f"{lines[1][0]}  {lines[2][0]}", False)]
+                for i, (t, bold) in enumerate(lines[:max(n, 0)]):
+                    cv.create_text(tx, y0 + 4 + i * 15, anchor="nw", fill="#1a1a1a",
+                                   font=self.f_bold if bold else self.f_block,
+                                   text=ellipsize(self.f_bold if bold else self.f_block,
+                                                  t, colw - 20))
                 self._rects.append((x0, y0, x0 + colw, y1, e))
+                self._rect_ids[(e.id, d)] = (rid, acc)
         for h in range(25):
             y = h * HOUR_H
             cv.create_line(LEFT, y, LEFT + 7 * colw, y, fill="#ddd", tags="grid")
@@ -397,8 +466,56 @@ class App:
     def _busy(self, d: int) -> list[tuple[int, int]]:
         return [(s, e) for s, e, _ in day_segments(self.schedule, d)]
 
+    # --- ホバー(マウスを当てると予約時間を表示) ---
+    def _entry_tip(self, e: Entry) -> str:
+        days = "・".join(DAY_NAMES[d] for d in e.days)
+        span = f"{fmt_hm(e.start)} – {fmt_hm(e.end)}"
+        if e.overnight:
+            span += "(翌日まで)"
+        return (f"【予約】{os.path.basename(e.file)}\n"
+                f"曜日: {days}\n時間: {span}\n"
+                f"表示: 1スライド {fmt_seconds(e.slide_seconds)}\n"
+                f"{e.file}")
+
+    def _free_tip(self, d: int, minute: float) -> str:
+        busy = self._busy(d)
+        a, b = next(((a, b) for a, b in free_segments(busy) if a <= minute < b), (0, DAY))
+        dflt = self.schedule.default
+        end = "24:00" if b >= DAY else fmt_hm(b)
+        return (f"【空き】{DAY_NAMES[d]}曜 {fmt_hm(a)} – {end}\n"
+                f"この間は既定ファイルを再生: "
+                f"{os.path.basename(dflt.file) if dflt else '未設定'}")
+
+    def _hover(self, ev) -> None:
+        if self._drag is not None:  # ドラッグ中は出さない
+            return
+        h = self._hit(ev)
+        if h is None:
+            return self._unhover()
+        d, m, e = h
+        key = (e.id, d) if e else ("free", d, int(m // 15))
+        if key != self._hover_key:
+            self._restore_hover_outline()
+            self._hover_key = key
+            if e and (e.id, d) in self._rect_ids:  # ブロックを強調
+                rid, _ = self._rect_ids[(e.id, d)]
+                self.cv.itemconfigure(rid, width=4)
+        self.tip.show(self._entry_tip(e) if e else self._free_tip(d, m),
+                      ev.x_root, ev.y_root)
+
+    def _restore_hover_outline(self) -> None:
+        k = self._hover_key
+        if k and k[0] != "free" and (k[0], k[1]) in self._rect_ids:
+            self.cv.itemconfigure(self._rect_ids[(k[0], k[1])][0], width=2)
+
+    def _unhover(self) -> None:
+        self._restore_hover_outline()
+        self._hover_key = None
+        self.tip.hide()
+
     # --- マウス操作 ---
     def _press(self, ev) -> None:
+        self._unhover()
         self._drag = self._drag_range = None
         h = self._hit(ev)
         if h is None or h[2] is not None:
@@ -436,6 +553,7 @@ class App:
             self.edit_entry(h[2], h[0], h[2].start, h[2].end)
 
     def _right(self, ev) -> None:
+        self._unhover()
         h = self._hit(ev)
         if not h or h[2] is None:
             return
