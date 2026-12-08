@@ -16,16 +16,14 @@ def _icon_image():
     return img
 
 
-def start_tray(on_open, on_quit):
-    """トレイを別スレッドで開始する。使えない環境では None を返す。"""
+def make_tray(on_open, on_quit):
+    """トレイアイコンを作る(開始は icon.run() を呼ぶ側で。ブロックする)。使えなければ None。"""
     try:
         import pystray
         menu = pystray.Menu(
             pystray.MenuItem("設定を開く", lambda *_: on_open(), default=True),
             pystray.MenuItem("終了", lambda *_: on_quit()))
-        icon = pystray.Icon("kyara", _icon_image(), "kyara スライドショー", menu)
-        icon.run_detached()
-        return icon
+        return pystray.Icon("kyara", _icon_image(), "kyara スライドショー", menu)
     except Exception:
         log.exception("トレイアイコンを作成できませんでした")
         return None

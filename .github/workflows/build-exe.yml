@@ -17,7 +17,8 @@ jobs:
           python -m PyInstaller --noconfirm --onefile --noconsole --name kyara
           --hidden-import win32timezone --hidden-import pythoncom
           --hidden-import win32api --hidden-import pystray._win32
-          --collect-all pymupdf
+          --collect-all pymupdf --add-data "kyara/web;kyara/web"
+          --exclude-module tkinter
           --collect-submodules win32com
           run_kyara.py
       - name: Self test (exe に OpenCV / PyMuPDF が同梱されていること)
@@ -26,7 +27,7 @@ jobs:
           $p = Start-Process dist\kyara.exe -ArgumentList "--selftest" -Wait -PassThru
           Get-Content "$env:TEMP\kyara_selftest.log" -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "selftest 失敗 (exit $($p.ExitCode))" }
-      - name: Smoke test (GUI 付きで起動し、5 秒間落ちないこと)
+      - name: Smoke test (起動して設定画面が開けること)
         shell: pwsh
         run: |
           $env:APPDATA = "$PWD\smoke_appdata"
@@ -36,6 +37,10 @@ jobs:
             Get-Content "$env:APPDATA\kyara\kyara.log" -ErrorAction SilentlyContinue
             throw "kyara.exe が起動直後に終了しました"
           }
+          $port = (Get-Content "$env:APPDATA\kyara\port.txt").Trim()
+          $r = Invoke-WebRequest "http://127.0.0.1:$port/" -UseBasicParsing
+          if ($r.StatusCode -ne 200 -or $r.Content -notmatch "kyara") { throw "設定画面が表示できません" }
+          Write-Host "設定画面 OK: http://127.0.0.1:$port/"
           Stop-Process $p
       - uses: actions/upload-artifact@v4
         with:

@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kyara - スライドショー スケジューラー</title>
+<style>
+:root { --hh: 44px; --label-w: 56px; --line: #dcdfe4; --accent: #1e64c8; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font-family: "Yu Gothic UI", "Meiryo", "Hiragino Sans", system-ui, sans-serif; font-size: 14px;
+  color: #1c1f23; background: #f3f4f6; display: flex; flex-direction: column; }
+button, input, select { font: inherit; }
+button { padding: 6px 12px; border: 1px solid #b9bec7; border-radius: 6px; background: #fff; cursor: pointer; }
+button:hover { background: #eef2f8; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.primary:hover { background: #1853a8; }
+button.danger { color: #b3261e; border-color: #e0a8a4; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; background: #fff;
+  border-bottom: 1px solid var(--line); }
+.bar .sp { flex: 1; }
+.bar label { display: inline-flex; align-items: center; gap: 4px; }
+.bar input[type=number] { width: 70px; padding: 5px 6px; }
+#info { padding: 6px 14px; color: #555; font-size: 13px; background: #fff; border-bottom: 1px solid var(--line);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#calwrap { flex: 1; overflow: auto; position: relative; background: #fff; }
+#cal { display: grid; grid-template-columns: var(--label-w) repeat(7, minmax(110px, 1fr)); min-width: 860px; }
+.dayhead { position: sticky; top: 0; z-index: 4; background: #f3f4f6; border-bottom: 1px solid #c9ced6;
+  border-left: 1px solid var(--line); text-align: center; padding: 6px 0; font-weight: 700; }
+.dayhead.today { background: #dbe8fb; }
+.corner { position: sticky; top: 0; left: 0; z-index: 5; background: #f3f4f6; border-bottom: 1px solid #c9ced6; }
+.times { position: sticky; left: 0; z-index: 3; background: #fff; height: calc(var(--hh) * 24); }
+.times div { position: absolute; right: 6px; font-size: 12px; color: #666; transform: translateY(-50%); }
+.times div:first-child { transform: none; }
+.day { position: relative; height: calc(var(--hh) * 24); border-left: 1px solid var(--line); background: #fff;
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--hh) - 1px), var(--line) calc(var(--hh) - 1px), var(--line) var(--hh));
+  user-select: none; cursor: crosshair; }
+.day.today { background-color: #f6faff; }
+.free { position: absolute; left: 4px; right: 4px; font-size: 11px; color: #aab0b9; pointer-events: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: 2px; }
+.blk { position: absolute; left: 2px; right: 2px; border: 2px solid; border-left-width: 8px; border-radius: 4px;
+  padding: 2px 6px 0 6px; overflow: hidden; cursor: pointer; font-size: 12px; line-height: 15px; z-index: 2; }
+.blk:hover { box-shadow: 0 0 0 2px rgba(0,0,0,.35); z-index: 3; }
+.blk b, .blk span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.blk.s1 span:nth-of-type(n+1), .blk.s0 b, .blk.s0 span { display: none; }
+.blk.s1 b { display: block; }
+.blk.s2 span:nth-of-type(2) { display: none; }
+.ghost { position: absolute; left: 3px; right: 3px; background: rgba(60, 130, 255, .35); border: 2px solid #2a6fd6;
+  border-radius: 4px; z-index: 1; pointer-events: none; font-size: 12px; padding: 2px 6px; color: #0b3a82; }
+.nowline { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid #e5322d; z-index: 3; pointer-events: none; }
+.nowline::before { content: ""; position: absolute; left: -4px; top: -6px; width: 9px; height: 9px; border-radius: 50%; background: #e5322d; }
+#status { padding: 7px 14px; background: #fff; border-top: 1px solid var(--line); font-size: 13px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
+#status.warn { background: #fff4e5; }
+#tip { position: fixed; z-index: 50; display: none; background: #fffbe0; color: #222; border: 1px solid #333;
+  padding: 8px 12px; font-size: 14px; line-height: 1.6; max-width: 560px; white-space: pre-wrap; word-break: break-all;
+  pointer-events: none; box-shadow: 0 3px 10px rgba(0,0,0,.25); }
+#menu { position: fixed; z-index: 60; display: none; background: #fff; border: 1px solid #aaa; border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.25); padding: 4px 0; min-width: 110px; }
+#menu div { padding: 7px 16px; cursor: pointer; }
+#menu div:hover { background: #e8f0fd; }
+dialog { border: 1px solid #888; border-radius: 10px; padding: 0; box-shadow: 0 10px 40px rgba(0,0,0,.35); max-width: 94vw; }
+dialog::backdrop { background: rgba(0,0,0,.35); }
+dialog form, dialog .box { padding: 18px 20px; min-width: 460px; max-width: 94vw; }
+dialog h3 { margin: 0 0 12px; font-size: 16px; }
+.row { display: grid; grid-template-columns: 130px 1fr; gap: 8px; align-items: center; margin: 10px 0; }
+.row input[type=text], .row input[type=number] { width: 100%; padding: 6px 8px; border: 1px solid #b9bec7; border-radius: 6px; }
+.row small { color: #666; grid-column: 2; margin-top: -4px; }
+.days label { display: inline-flex; align-items: center; margin-right: 8px; gap: 2px; }
+.filerow { display: flex; gap: 6px; }
+.filerow input { flex: 1; }
+.err { color: #b3261e; min-height: 1.4em; margin: 6px 0 0; white-space: pre-wrap; }
+.btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+.btns .sp { flex: 1; }
+#plist { border: 1px solid var(--line); border-radius: 6px; height: 320px; overflow: auto; margin: 8px 0; }
+#plist div { padding: 6px 10px; cursor: pointer; border-bottom: 1px solid #f0f1f3; }
+#plist div:hover { background: #eef2f8; }
+#plist .dir::before { content: "📁 "; } #plist .file::before { content: "🎞 "; }
+pre#logtext { background: #111; color: #ddd; padding: 10px; height: 380px; width: min(900px, 86vw); overflow: auto;
+  font-size: 12px; margin: 0; white-space: pre-wrap; word-break: break-all; }
+#gone { position: fixed; inset: 0; background: rgba(255,255,255,.95); z-index: 100; display: none; align-items: center;
+  justify-content: center; font-size: 18px; }
+@media (max-width: 760px) { dialog form, dialog .box { min-width: 0; } .row { grid-template-columns: 1fr; } .row small { grid-column: 1; } }
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="bDefault">既定ファイル…</button>
+  <button id="bFolder">素材フォルダ…</button>
+  <button id="bResume">停止から再開</button>
+  <button id="bLog">ログを見る</button>
+  <label title="クリックで止めたあと、この分数が経つと自動で再開します。0 にすると、次の予定の切り替えまで再開しません。">
+    クリック停止後 <input type="number" id="resumeMin" min="0" max="1440"> 分後に再開</label>
+  <label><input type="checkbox" id="auto"> PC起動時に自動起動</label>
+  <span class="sp"></span>
+  <button id="bQuit" class="danger">終了</button>
+</div>
+<div id="info"></div>
+<div id="calwrap"><div id="cal"></div></div>
+<div id="status"></div>
+<div id="tip"></div>
+<div id="menu"><div data-act="edit">編集</div><div data-act="del">削除</div></div>
+
+<dialog id="dlg"><form method="dialog" id="entryForm">
+  <h3 id="dlgTitle">スケジュールの追加</h3>
+  <div class="row"><label>ファイル</label>
+    <div class="filerow"><input type="text" id="eFile" list="mediaList" autocomplete="off" placeholder="素材フォルダ内のファイル名、またはフルパス">
+      <button type="button" id="eBrowse">参照…</button></div></div>
+  <datalist id="mediaList"></datalist>
+  <div class="row"><label>曜日</label><div class="days" id="eDays"></div></div>
+  <div class="row"><label>開始 / 終了</label>
+    <div><input type="text" id="eStart" size="6" placeholder="09:00" style="width:90px"> 〜
+      <input type="text" id="eEnd" size="6" placeholder="12:00" style="width:90px"></div>
+    <small>終了が開始より前なら、翌日の時刻になります(例 22:00〜06:00)</small></div>
+  <div class="row"><label>1スライドの表示時間</label><input type="text" id="eSec" style="width:110px">
+    <small>秒(例 60)または 分:秒(例 1:30)。動画・PDF は、動画はそのままの長さ、PDF は 1 ページごとにこの時間です。</small></div>
+  <div class="err" id="eErr"></div>
+  <div class="btns"><button type="button" id="eDel" class="danger">削除</button><span class="sp"></span>
+    <button type="button" id="eCancel">キャンセル</button><button type="submit" class="primary" id="eOk">OK</button></div>
+</form></dialog>
+
+<dialog id="dlgDefault"><form method="dialog" id="defForm">
+  <h3>空き時間に流す既定ファイル</h3>
+  <div class="row"><label>ファイル</label>
+    <div class="filerow"><input type="text" id="dFile" list="mediaList" autocomplete="off"><button type="button" id="dBrowse">参照…</button></div></div>
+  <div class="row"><label>1スライドの表示時間</label><input type="text" id="dSec" style="width:110px"></div>
+  <div class="err" id="dErr"></div>
+  <div class="btns"><span class="sp"></span><button type="button" id="dCancel">キャンセル</button>
+    <button type="submit" class="primary">OK</button></div>
+</form></dialog>
+
+<dialog id="dlgPick"><div class="box">
+  <h3 id="pTitle">ファイルを選択</h3>
+  <div class="filerow"><input type="text" id="pPath"><button type="button" id="pGo">移動</button><button type="button" id="pUp">上へ</button></div>
+  <div id="plist"></div><div class="err" id="pErr"></div>
+  <div class="btns"><span class="sp"></span><button type="button" id="pCancel">キャンセル</button>
+    <button type="button" class="primary" id="pChoose">このフォルダを選ぶ</button></div>
+</div></dialog>
+
+<dialog id="dlgLog"><div class="box"><h3>ログ(新しい順ではなく、末尾 200 行)</h3><pre id="logtext"></pre>
+  <div class="btns"><button type="button" id="logReload">更新</button><button type="button" id="logClose" class="primary">閉じる</button></div></div></dialog>
+<div id="gone">kyara を終了しました。このタブは閉じて構いません。</div>
+
+<script>
+"use strict";
+const TOKEN = "__TOKEN__";
+const DAYS = ["月", "火", "水", "木", "金", "土", "日"];
+const HH = 44, SNAP = 15, DAY = 1440;
+let S = null, editing = null, drag = null, ctxEntry = null, lastRev = -1;
+const $ = id => document.getElementById(id);
+
+async function api(method, path, body) {
+  const r = await fetch(path, { method, headers: { "X-Kyara-Token": TOKEN, "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body) });
+  let data = {}; try { data = await r.json(); } catch (e) {}
+  if (!r.ok) { const e = new Error(data.error || data.confirm || ("エラー " + r.status)); e.status = r.status; e.data = data; throw e; }
+  return data;
+}
+const hm = m => { m = ((m % DAY) + DAY) % DAY; return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
+const base = p => p.split(/[\\/]/).pop();
+const secLabel = s => (s < 60 || s % 60) ? s + "秒" : (s / 60) + "分";
+function hue(str) { let h = 0; base(str).toLowerCase().split("").forEach(c => { h = (h * 31 + c.charCodeAt(0)) >>> 0; }); return h % 360; }
+const snap = (m, floor) => Math.max(0, Math.min(DAY, (floor ? Math.floor(m / SNAP) : Math.round(m / SNAP)) * SNAP));
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
+
+// ---------- 描画 ----------
+function render() {
+  const cal = $("cal"); cal.textContent = "";
+  const today = S.now.weekday;
+  cal.append(el("div", "corner"));
+  DAYS.forEach((n, d) => cal.append(el("div", "dayhead" + (d === today ? " today" : ""), n)));
+  const times = el("div", "times");
+  for (let h = 0; h < 24; h++) { const t = el("div", "", h + ":00"); t.style.top = (h * HH + (h ? 0 : 2)) + "px"; times.append(t); }
+  cal.append(times);
+  const byId = Object.fromEntries(S.schedule.entries.map(e => [e.id, e]));
+  const dflt = S.schedule.default ? base(S.schedule.default.file) : "未設定";
+  for (let d = 0; d < 7; d++) {
+    const col = el("div", "day" + (d === today ? " today" : "")); col.dataset.day = d;
+    const segs = S.segments[d];
+    freeRanges(segs.map(s => [s.start, s.end])).forEach(([a, b]) => {
+      if (b - a >= 30) { const f = el("div", "free", "既定: " + dflt); f.style.top = (a / 60 * HH) + "px"; col.append(f); }
+    });
+    segs.forEach(s => {
+      const e = byId[s.id]; if (!e) return;
+      const b = el("div", "blk"); const hu = hue(e.file);
+      b.style.cssText = `top:${s.start / 60 * HH + 1}px;height:${(s.end - s.start) / 60 * HH - 2}px;` +
+        `background:hsl(${hu},60%,82%);border-color:hsl(${hu},65%,38%)`;
+      const hpx = (s.end - s.start) / 60 * HH - 2;
+      b.classList.add(hpx < 19 ? "s0" : hpx < 34 ? "s1" : hpx < 49 ? "s2" : "s3");
+      b.append(el("b", "", `${hm(e.start)}–${hm(e.end)}`), el("span", "", base(e.file)), el("span", "", `${secLabel(e.slide_seconds)}/枚`));
+      b.dataset.id = e.id; b.dataset.day = d;
+      b.addEventListener("mouseenter", () => showTip(e, b));
+      b.addEventListener("mouseleave", hideTip);
+      b.addEventListener("mousedown", ev => { ev.stopPropagation(); hideTip(); });
+      b.addEventListener("dblclick", () => openEntry(e));
+      b.addEventListener("contextmenu", ev => { ev.preventDefault(); ev.stopPropagation(); hideTip(); openMenu(e, ev.clientX, ev.clientY); });
+      col.append(b);
+    });
+    col.addEventListener("mousedown", ev => startDrag(ev, col, d));
+    cal.append(col);
+  }
+  updateNow();
+  const df = S.schedule.default;
+  $("info").textContent = `素材フォルダ: ${S.schedule.folder || "(未設定)"}   |   既定ファイル: ${df ? df.file : "(未設定:「既定ファイル…」で設定してください)"}   |   空き枠をドラッグして追加 / 予定をダブルクリックで編集 / 右クリックで削除`;
+  $("info").title = $("info").textContent;
+  $("resumeMin").value = S.schedule.resume_minutes; $("auto").checked = S.autostart;
+  $("mediaList").textContent = ""; S.media.forEach(n => { const o = el("option"); o.value = n; $("mediaList").append(o); });
+}
+function freeRanges(busy) {
+  const out = []; let cur = 0;
+  busy.slice().sort((a, b) => a[0] - b[0]).forEach(([s, e]) => { if (s > cur) out.push([cur, s]); cur = Math.max(cur, e); });
+  if (cur < DAY) out.push([cur, DAY]); return out;
+}
+function updateNow() {
+  document.querySelectorAll(".nowline").forEach(n => n.remove());
+  const col = document.querySelector(`.day[data-day="${S.now.weekday}"]`); if (!col) return;
+  const n = el("div", "nowline"); n.style.top = (S.now.minutes / 60 * HH) + "px"; col.append(n);
+}
+
+// ---------- ツールチップ(予約の枠だけ) ----------
+function showTip(e, blk) {
+  const t = $("tip");
+  t.textContent = `【予約】${base(e.file)}\n曜日: ${e.days.map(d => DAYS[d]).join("・")}\n` +
+    `時間: ${hm(e.start)} – ${hm(e.end)}${e.end <= e.start ? "(翌日まで)" : ""}\n` +
+    `表示: 1スライド ${secLabel(e.slide_seconds)}\n${e.file}`;
+  t.style.display = "block";
+  const r = blk.getBoundingClientRect(), w = t.offsetWidth, h = t.offsetHeight;
+  let x = r.right + 10; if (x + w > innerWidth - 4) x = r.left - w - 10;
+  let y = Math.min(r.top, innerHeight - h - 4);
+  t.style.left = Math.max(4, x) + "px"; t.style.top = Math.max(4, y) + "px";
+}
+function hideTip() { $("tip").style.display = "none"; }
+$("calwrap").addEventListener("scroll", hideTip);
+window.addEventListener("blur", hideTip);
+document.addEventListener("mouseleave", hideTip);
+
+// ---------- 右クリックメニュー ----------
+function openMenu(e, x, y) {
+  ctxEntry = e; const m = $("menu"); m.style.display = "block";
+  m.style.left = Math.min(x, innerWidth - m.offsetWidth - 4) + "px"; m.style.top = Math.min(y, innerHeight - m.offsetHeight - 4) + "px";
+}
+const closeMenu = () => { $("menu").style.display = "none"; };
+document.addEventListener("mousedown", ev => { if (!$("menu").contains(ev.target)) closeMenu(); });
+document.addEventListener("keydown", ev => { if (ev.key === "Escape") closeMenu(); });
+$("menu").addEventListener("click", async ev => {
+  const act = ev.target.dataset.act; const e = ctxEntry; closeMenu(); if (!act || !e) return;
+  if (act === "edit") openEntry(e); else deleteEntry(e);
+});
+async function deleteEntry(e) {
+  if (!confirm(`「${base(e.file)}」の予定を削除しますか?`)) return;
+  try { await api("DELETE", "/api/entries/" + e.id); await refresh(); } catch (err) { alert(err.message); await refresh(); }
+}
+
+// ---------- ドラッグで追加(入っている枠は固定で、重ならない) ----------
+function clampRange(busy, a, c) {
+  if (c >= a) { const hi = Math.min(c, DAY, ...busy.filter(b => b[0] >= a).map(b => b[0])); return [a, Math.max(hi, a)]; }
+  const lo = Math.max(c, 0, ...busy.filter(b => b[1] <= a).map(b => b[1])); return [Math.min(lo, a), a];
+}
+function startDrag(ev, col, d) {
+  if (ev.button !== 0) return;
+  const busy = S.segments[d].map(s => [s.start, s.end]);
+  const y = ev.clientY - col.getBoundingClientRect().top;
+  const a = snap(y / HH * 60, true);
+  if (busy.some(([s, e]) => s <= a && a < e)) return;
+  drag = { d, col, busy, a, range: clampRange(busy, a, Math.min(DAY, a + 60)), moved: false };
+  drawGhost(); ev.preventDefault();
+}
+function drawGhost() {
+  document.querySelectorAll(".ghost").forEach(g => g.remove()); if (!drag) return;
+  const [lo, hi] = drag.range; const g = el("div", "ghost", `${hm(lo)}–${hi >= DAY ? "24:00" : hm(hi)}`);
+  g.style.top = (lo / 60 * HH) + "px"; g.style.height = Math.max(4, (hi - lo) / 60 * HH) + "px"; drag.col.append(g);
+}
+document.addEventListener("mousemove", ev => {
+  if (!drag) return;
+  const y = ev.clientY - drag.col.getBoundingClientRect().top;
+  drag.moved = true; drag.range = clampRange(drag.busy, drag.a, snap(Math.max(0, Math.min(DAY / 60 * HH, y)) / HH * 60, false)); drawGhost();
+});
+document.addEventListener("mouseup", () => {
+  if (!drag) return; const { d, range } = drag; drag = null;
+  document.querySelectorAll(".ghost").forEach(g => g.remove());
+  if (range[1] - range[0] >= 1) openEntry(null, { day: d, start: range[0], end: range[1] });
+});
+
+// ---------- 予定ダイアログ ----------
+function buildDays(sel) {
+  const box = $("eDays"); box.textContent = "";
+  DAYS.forEach((n, i) => { const l = el("label"); const c = el("input"); c.type = "checkbox"; c.value = i; c.checked = sel.includes(i); l.append(c, n); box.append(l); });
+}
+function openEntry(e, init) {
+  editing = e; $("eErr").textContent = "";
+  $("dlgTitle").textContent = e ? "スケジュールの編集" : "スケジュールの追加";
+  $("eDel").style.display = e ? "" : "none";
+  $("eFile").value = e ? e.file : "";
+  buildDays(e ? e.days : [init.day]);
+  $("eStart").value = hm(e ? e.start : init.start);
+  $("eEnd").value = e ? hm(e.end) : (init.end >= DAY ? "24:00" : hm(init.end));
+  $("eSec").value = e ? e.slide_seconds : 60;
+  $("dlg").showModal(); $("eFile").focus();
+}
+async function submitEntry(force) {
+  const body = { file: $("eFile").value, days: [...document.querySelectorAll("#eDays input:checked")].map(c => +c.value),
+    start: $("eStart").value, end: $("eEnd").value, slide_seconds: $("eSec").value, force: !!force };
+  try {
+    await (editing ? api("PUT", "/api/entries/" + editing.id, body) : api("POST", "/api/entries", body));
+    $("dlg").close(); await refresh();
+  } catch (err) {
+    if (err.status === 409 && confirm(err.data.confirm)) return submitEntry(true);
+    if (err.status === 404) { $("dlg").close(); alert(err.message); await refresh(); return; }
+    if (err.status !== 409) $("eErr").textContent = err.message;
+  }
+}
+$("entryForm").addEventListener("submit", ev => { ev.preventDefault(); submitEntry(false); });
+$("eCancel").onclick = () => $("dlg").close();
+$("eDel").onclick = async () => { const e = editing; $("dlg").close(); if (e) await deleteEntry(e); };
+$("eBrowse").onclick = async () => { const p = await pick("file", dirOf($("eFile").value)); if (p) $("eFile").value = p; };
+
+// ---------- 既定ファイル / 素材フォルダ / 設定 ----------
+$("bDefault").onclick = () => {
+  const d = S.schedule.default; $("dFile").value = d ? d.file : ""; $("dSec").value = d ? d.slide_seconds : 60;
+  $("dErr").textContent = ""; $("dlgDefault").showModal();
+};
+$("defForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  try { await api("PUT", "/api/default", { file: $("dFile").value, slide_seconds: $("dSec").value }); $("dlgDefault").close(); await refresh(); }
+  catch (err) { $("dErr").textContent = err.message; }
+});
+$("dCancel").onclick = () => $("dlgDefault").close();
+$("dBrowse").onclick = async () => { const p = await pick("file", dirOf($("dFile").value)); if (p) $("dFile").value = p; };
+$("bFolder").onclick = async () => {
+  const p = await pick("dir", S.schedule.folder); if (p === null) return;
+  try { await api("PUT", "/api/settings", { folder: p }); await refresh(); } catch (err) { alert(err.message); }
+};
+$("resumeMin").addEventListener("change", async () => {
+  try { await api("PUT", "/api/settings", { resume_minutes: $("resumeMin").value }); await refresh(); }
+  catch (err) { alert(err.message); await refresh(); }
+});
+$("auto").addEventListener("change", async () => {
+  try { await api("POST", "/api/autostart", { on: $("auto").checked }); } catch (err) { alert(err.message); }
+  await refresh();
+});
+$("bResume").onclick = async () => { await api("POST", "/api/resume"); poll(); };
+$("bQuit").onclick = async () => {
+  if (!confirm("スケジュール再生も止まります。終了しますか?")) return;
+  try { await api("POST", "/api/quit"); } catch (e) {}
+  $("gone").style.display = "flex"; stopped = true;
+};
+async function showLog() { try { $("logtext").textContent = (await api("GET", "/api/log")).text; const p = $("logtext"); p.scrollTop = p.scrollHeight; } catch (e) { $("logtext").textContent = e.message; } }
+$("bLog").onclick = () => { $("dlgLog").showModal(); showLog(); };
+$("logReload").onclick = showLog; $("logClose").onclick = () => $("dlgLog").close();
+
+// ---------- フォルダ/ファイル選択(この PC 側のファイルを参照) ----------
+const dirOf = p => { if (!p) return ""; const i = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/")); return i > 0 ? p.slice(0, i) : ""; };
+let pickResolve = null, pickMode = "file", pickCur = "";
+function pick(mode, start) {
+  pickMode = mode; $("pTitle").textContent = mode === "dir" ? "フォルダを選択" : "ファイルを選択";
+  $("pChoose").style.display = mode === "dir" ? "" : "none"; $("dlgPick").showModal();
+  go(start || S.schedule.folder || ""); return new Promise(res => { pickResolve = res; });
+}
+async function go(path) {
+  $("pErr").textContent = "";
+  try {
+    const r = await api("GET", `/api/browse?mode=${pickMode}&path=${encodeURIComponent(path)}`);
+    pickCur = r.path; $("pPath").value = r.path; $("pUp").dataset.parent = r.parent === null ? "" : r.parent; $("pUp").disabled = r.parent === null;
+    const list = $("plist"); list.textContent = "";
+    const join = n => r.drives ? n : r.path.replace(/[\\/]+$/, "") + (r.path.includes("\\") ? "\\" : "/") + n;
+    r.dirs.forEach(n => { const d = el("div", "dir", n); d.onclick = () => go(join(n)); list.append(d); });
+    r.files.forEach(n => { const d = el("div", "file", n); d.onclick = () => finishPick(join(n)); list.append(d); });
+    if (!r.dirs.length && !r.files.length)
+      list.append(el("div", "", pickMode === "dir" ? "(サブフォルダはありません。ここでよければ「このフォルダを選ぶ」を押してください)" : "(再生できるファイルがありません)"));
+  } catch (err) { $("pErr").textContent = err.message; }
+}
+function finishPick(v) { $("dlgPick").close(); if (pickResolve) pickResolve(v); pickResolve = null; }
+$("pGo").onclick = () => go($("pPath").value);
+$("pPath").addEventListener("keydown", ev => { if (ev.key === "Enter") go($("pPath").value); });
+$("pUp").onclick = () => go($("pUp").dataset.parent || "");
+$("pCancel").onclick = () => finishPick(null);
+$("pChoose").onclick = () => finishPick(pickCur);
+$("dlgPick").addEventListener("cancel", () => { if (pickResolve) { pickResolve(null); pickResolve = null; } });
+
+// ---------- 更新 ----------
+let stopped = false;
+async function refresh() { S = await api("GET", "/api/state"); lastRev = S.rev; render(); setStatus(S.status); }
+function setStatus(t) { const s = $("status"); s.textContent = t; s.title = t; s.classList.toggle("warn", t.includes("⚠") || t.includes("停止中")); }
+async function poll() {
+  if (stopped) return;
+  try {
+    const st = await api("GET", "/api/status"); setStatus(st.status);
+    if (st.rev !== lastRev) await refresh(); else if (S) { S.now = st.now; updateNow(); }
+  } catch (e) { setStatus("サーバーに接続できません(kyara が終了した可能性があります)"); }
+}
+refresh().catch(e => setStatus(e.message));
+setInterval(poll, 2000);
+</script>
+</body>
+</html>
